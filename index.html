@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BI 業績輔導智能教練 (免 Key 提示版)</title>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- SheetJS (xlsx) for reading excel files in browser -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="app">
+        <!-- Sidebar Config Section -->
+        <aside>
+            <div class="brand">
+                <i data-lucide="brain-circuit" style="color: #8b5cf6; width: 32px; height: 32px;"></i>
+                <h1>BI Coach Robot</h1>
+            </div>
+
+            <!-- Metric Threshold -->
+            <div class="config-section">
+                <label for="threshold">業績落後篩選門檻</label>
+                <input type="range" id="threshold" min="50" max="150" value="120" step="5" />
+                <div class="range-info">
+                    <span>綜合達成率低於</span>
+                    <span id="thresholdVal" style="font-weight: 700; color: var(--error);">120%</span>
+                </div>
+            </div>
+
+            <!-- Group Filter (Initially disabled) -->
+            <div class="config-section">
+                <label for="groupSelect">組別分類</label>
+                <div class="input-wrapper">
+                    <i data-lucide="users"></i>
+                    <select id="groupSelect" disabled>
+                        <option value="">請先上傳檔案...</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Privacy Option -->
+            <div class="config-section">
+                <label class="checkbox-container" style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 0.85rem; color: var(--text-secondary); margin-top: 8px;">
+                    <input type="checkbox" id="anonymizeNames" style="cursor: pointer;" />
+                    <span>🔒 隱私防護 (姓名去識別化)</span>
+                </label>
+            </div>
+
+            <!-- Reset Files (Hidden by default) -->
+            <button id="resetFilesBtn" class="btn-danger" style="display: none; margin-top: auto;">
+                <i data-lucide="refresh-cw"></i>
+                重新上傳表格
+            </button>
+        </aside>
+
+        <!-- Main Workspace -->
+        <main>
+            <!-- Upload Area -->
+            <div id="uploadView" class="upload-container">
+                <i data-lucide="cloud-upload" class="upload-icon" style="width: 64px; height: 64px;"></i>
+                <h2>上傳輔導資料表格</h2>
+                <p>請拖放或點選上傳您的「A表 (個資)」與「B表 (業績)」Excel 檔案 (.xlsx)</p>
+                
+                <input type="file" id="fileInput" multiple accept=".xlsx" style="display: none;" />
+                
+                <!-- Status cards for files -->
+                <div class="file-status-grid">
+                    <div id="fileCardA" class="file-card">
+                        <i data-lucide="file-text"></i>
+                        <div>
+                            <h4>表格A (個資表)</h4>
+                            <p id="statusA">未上傳</p>
+                        </div>
+                    </div>
+                    <div id="fileCardB" class="file-card">
+                        <i data-lucide="file-spreadsheet"></i>
+                        <div>
+                            <h4>表格B (業績表)</h4>
+                            <p id="statusB">未上傳</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Dashboard Layout (Initially hidden) -->
+            <div id="dashboardView" class="dashboard-layout">
+                <!-- Left panel: Employee list -->
+                <section class="employee-list-panel">
+                    <div class="panel-header">
+                        <h3>落後專員名單</h3>
+                        <span id="loserCount" class="badge">0 人</span>
+                    </div>
+                    <div id="employeeCards" class="employee-cards-container">
+                        <!-- Employee cards will be dynamically rendered here -->
+                    </div>
+                </section>
+
+                <!-- Right panel: Interactive coach panel -->
+                <section id="analysisPanel" class="analysis-panel">
+                    <div id="placeholderView" class="placeholder-view">
+                        <i data-lucide="message-square-dashed"></i>
+                        <h3>請點選左側名單專員</h3>
+                        <p>系統將彙整該專員的業績缺口與個資特質，為您生成量身定制的 AI 輔導 Prompt。</p>
+                    </div>
+
+                    <!-- View for generating Prompt (Replaces AI loading & direct response views) -->
+                    <div id="analysisView" class="analysis-view" style="display: none;">
+                        <div class="analysis-header">
+                            <div class="emp-profile-title">
+                                <h2 id="coachEmpName">王小明</h2>
+                                <p id="coachEmpMeta">晴方組 • 年資 QN_2Y • 星座/血型：天蠍座/A型</p>
+                            </div>
+                        </div>
+
+                        <!-- Employee Local Diagnostics Card (Non-AI metrics view) -->
+                        <div class="coach-card" style="margin-bottom: 24px;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 8px; margin-bottom: 8px;">
+                                <h3 style="margin: 0; display: inline-flex; align-items: center; gap: 8px; color: var(--text-primary);">
+                                    <i data-lucide="line-chart" style="width: 20px; height: 20px;"></i>
+                                    專員數據與性格特質彙整
+                                </h3>
+                                <button id="openMetricsInfoBtn" style="background: rgba(20, 90, 255, 0.05); border: 1px solid rgba(20, 90, 255, 0.15); color: var(--primary-accent); padding: 5px 12px; border-radius: 8px; font-size: 0.75rem; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; transition: all 0.2s;">
+                                    <i data-lucide="info" style="width: 12px; height: 12px;"></i>
+                                    指標計算口徑說明
+                                </button>
+                            </div>
+                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 12px;">
+                                <div>
+                                    <h4 style="font-size: 0.85rem; color: var(--text-secondary); text-transform: uppercase; margin-bottom: 6px;">📊 業績表現摘要</h4>
+                                    <ul id="localMetricsSummary" style="list-style: none; font-size: 0.9rem; display: flex; flex-direction: column; gap: 6px; color: var(--text-secondary);">
+                                        <!-- Rendered by JS -->
+                                    </ul>
+                                </div>
+                                <div>
+                                    <h4 style="font-size: 0.85rem; color: var(--text-secondary); text-transform: uppercase; margin-bottom: 6px;">👤 個資特質分析</h4>
+                                    <ul id="localProfileSummary" style="list-style: none; font-size: 0.9rem; display: flex; flex-direction: column; gap: 6px; color: var(--text-secondary);">
+                                        <!-- Rendered by JS -->
+                                    </ul>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Prompt Generator Card -->
+                        <div class="coach-card" style="border-color: rgba(139, 92, 246, 0.3);">
+                            <h3>
+                                <i data-lucide="wand-2" style="width: 20px; height: 20px; color: #a78bfa;"></i>
+                                AI 業績輔導 Prompt 產生器
+                            </h3>
+                            
+                            <p style="font-size: 0.9rem; color: var(--text-secondary); margin: 8px 0 16px 0; line-height: 1.5;">
+                                系統已自動將該專員的業績痛點與性格星座融合。請點擊下方按鈕複製 Prompt，並貼到免費的 Google Gemini 或 ChatGPT 網頁版，即可直接獲得高品質的對話腳本與方案！
+                            </p>
+
+                            <!-- Custom prompt actions -->
+                            <div class="prompt-actions-container" style="display: flex; flex-direction: column; gap: 12px; margin-bottom: 20px;">
+                                <button id="copyPromptBtn" class="btn-primary-gradient" style="border: none; padding: 14px 24px; font-size: 1rem; border-radius: 12px; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%;">
+                                    <i data-lucide="copy" style="width: 20px; height: 20px;"></i>
+                                    一鍵複製輔導 Prompt
+                                </button>
+                                <div style="display: flex; gap: 12px; width: 100%;">
+                                    <a href="https://gemini.google.com/" target="_blank" class="btn-secondary-link" style="flex: 1; text-align: center; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 12px 16px; border-radius: 10px; font-size: 0.9rem; font-weight: 500;">
+                                        <i data-lucide="external-link" style="width: 16px; height: 16px;"></i>
+                                        前往 Gemini
+                                    </a>
+                                    <a href="https://chatgpt.com/" target="_blank" class="btn-secondary-link" style="flex: 1; text-align: center; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 12px 16px; border-radius: 10px; font-size: 0.9rem; font-weight: 500;">
+                                        <i data-lucide="message-square" style="width: 16px; height: 16px;"></i>
+                                        前往 ChatGPT
+                                    </a>
+                                </div>
+                            </div>
+
+                            <!-- Success feedback banner (hidden by default) -->
+                            <div id="copySuccessAlert" style="display: none; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3); color: var(--success); padding: 12px; border-radius: 8px; font-size: 0.9rem; align-items: center; gap: 8px; margin-bottom: 16px;">
+                                <i data-lucide="check-circle" style="width: 18px; height: 18px; flex-shrink:0;"></i>
+                                <span>Prompt 複製成功！已自動為您在瀏覽器剪貼簿中快取。請直接至 Gemini 網頁版貼上使用。</span>
+                            </div>
+
+                            <!-- Prompt Text Box Area -->
+                            <div class="advice-section" style="margin-bottom: 0;">
+                                <h4>📝 即將複製的 Prompt 預覽</h4>
+                                <textarea id="promptPreviewText" style="width: 100%; height: 160px; background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(255, 255, 255, 0.05); border-radius: 8px; padding: 12px; color: var(--text-secondary); font-family: monospace; font-size: 0.8rem; line-height: 1.4; resize: none; outline: none;" readonly></textarea>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </main>
+    </div>
+
+    <!-- Glassmorphic Modal for Metrics Description -->
+    <div id="metricsModal" class="modal-overlay" style="display: none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3><i data-lucide="info" style="color: #60a5fa; width: 20px; height: 20px;"></i> 指標數據計算口徑說明</h3>
+                <button id="closeMetricsModalBtn" class="close-btn">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="info-item">
+                    <h4>🎯 平均綜合達成率</h4>
+                    <p>計算公式：<strong>所選時間區間內，各月份「綜合達成率」的簡單算術平均值。</strong></p>
+                    <small>說明：綜合達成率為 Excel 報表原始欄位。此平均數反映了專員在該歷史時段的整體綜合表現水平。</small>
+                </div>
+                <div class="info-item">
+                    <h4>📉 近期綜合達成率走勢</h4>
+                    <p>計算邏輯：<strong>比對該專員最近 3 個月的月度綜合達成率進行走勢分析。</strong></p>
+                    <ul>
+                        <li><strong>連續下滑 📉：</strong>近三個月數值單調遞減 ($M_{t-2} > M_{t-1} > M_t$)。</li>
+                        <li><strong>持續上升 📈：</strong>近三個月數值單調遞增 ($M_{t-2} < M_{t-1} < M_t$)。</li>
+                        <li><strong>震盪下滑/上升：</strong>變動幅度大於 10% 且起伏震盪。</li>
+                        <li><strong>起伏平穩：</strong>波動幅度小於 5%。</li>
+                    </ul>
+                </div>
+                <div class="info-item">
+                    <h4>👤 累積客戶數達成率 (加權累積值)</h4>
+                    <p>計算公式：<strong>（該專員歷史總成交客戶數之和 ÷ 歷史客戶數目標之和）× 100%</strong></p>
+                    <small style="color: #60a5fa;">💡 優化改進：改採加權累積法計算，能真實反映一段期間的客戶開發總體達成率，避免單月目標極低（如 1 戶）而成交高（如 2 戶，達成率 200%）所造成的簡單平均偏差。</small>
+                </div>
+                <div class="info-item" style="border-bottom: none; padding-bottom: 0;">
+                    <h4>🆕 平均新客開發比率</h4>
+                    <p>計算公式：<strong>所選時間區間內，各月份「新客開發比例（新客數 ÷ 總成交客戶數）」的簡單算術平均值。</strong></p>
+                    <small>說明：用以追蹤專員是否能持續開發新客戶，若平均低於 20% 代表有客戶老化的隱憂。</small>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main JavaScript App Code -->
+    <script src="app.js"></script>
+</body>
+</html>
